@@ -1,11 +1,14 @@
+#pico PIO
 import machine
 import rp2
 import time
+from motor_drive import Motor
+from machine import RTC, I2C, Pin
 
 # --- 設定の一元管理用 ---
 class UARTParams:
-    TX_PIN = 2
-    RX_PIN = 3
+    TX_PIN = 10
+    RX_PIN = 11
     BAUDRATE = 9600
     SM_TX_ID = 0
     SM_RX_ID = 1
@@ -16,6 +19,8 @@ class PIOUART:
     sm_tx = None
     sm_rx = None
     _initialized = False
+    
+    _MAX_BUF_LEN = 256   # これを超えたら異常とみなす
 
     @classmethod
     def init(cls):
@@ -47,8 +52,10 @@ class PIOUART:
     @classmethod
     def _rx_handler(cls, sm):
         while sm.rx_fifo() > 0:
-            # クラス変数 _rx_buf に蓄積
             cls._rx_buf.append((sm.get() >> 24) & 0xFF)
+            # 1バイト受信するたびにチェック（IRQ内なので軽量に）
+            if len(cls._rx_buf) > cls._MAX_BUF_LEN:
+                cls._rx_buf[:] = bytearray()  # 全破棄してリセット
 
     @classmethod
     def write(cls, data):
@@ -104,14 +111,28 @@ def _pio_uart_rx():
     
 if __name__ == "__main__":
     PIOUART.init()
+    Motor.init_motor( reverse=True, L1Pin=Pin(16), L2Pin=Pin(18), R1Pin=Pin(19), R2Pin=Pin(17) )
     while True:
-        line = PIOUART.readline()
-        if line is not None:
-            print(f"{line}")
+        try:
+            line = PIOUART.readline()
+            print(line)
+            if line is not None:
+                print(f"{line}")
+            
+                data = line.split(",")
+                if data[0] == "MOT":
+                    x = float(data[1])
+                    angle = round(x, 1)
+                    speed = int(data[2])*3
+                
+                    Motor.direct_motor_drive( angle, speed)
+        except:
+            pass
             
 
         # 3. 送信（文字列やバイト列を送る）
-        PIOUART.write("Hello from Pico!")
+        #PIOUART.write("Hello from Pico!")
     
-        time.sleep(1)
+        time.sleep(0.1)
+
 
